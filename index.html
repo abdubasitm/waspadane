@@ -3082,10 +3082,15 @@ async function _fetchConfigDariGas(gasUrl) {
     const res = await fetch(gasUrl + sep + "action=getConfig", { redirect: "follow" });
     if (!res.ok) return;
     const data = await res.json();
-    if (data && data.status === "ok") {
+    if (data && data.status === "ok" && (data.desa||[]).length > 0) {
+      // Hanya update jika GAS benar-benar punya data (Config sudah diisi admin)
       updateDesaUnitList({ desa: data.desa || [], unit: data.unit || [] });
-      // Re-render dropdown desa di form lapor jika sudah tampil
-      if (typeof renderFormDesaOptions === "function") renderFormDesaOptions();
+      // Re-render semua dropdown desa & unit di DOM dengan data terbaru dari GAS
+      if (document.getElementById("desaKasus"))        renderDesaOptions("desaKasus");
+      if (document.getElementById("desaBencana"))      renderDesaOptions("desaBencana");
+      if (document.getElementById("unitPelapor"))      fillSelect("unitPelapor", UNIT_PELAPOR_LIST, "Pilih unit pelapor");
+      if (document.getElementById("unitPelaporBencana")) fillSelect("unitPelaporBencana", UNIT_PELAPOR_LIST, "Pilih unit pelapor");
+      if (document.getElementById("inputUnitDefault")) fillSelect("inputUnitDefault", UNIT_PELAPOR_LIST, "(tidak ada default)");
     }
   } catch(e) { /* gagal ambil config — pakai default */ }
 }
