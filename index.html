@@ -2041,19 +2041,17 @@ function lsSetPuskesmas(nama) {
 
 function loadArr(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } }
 function saveArr(key, arr) { localStorage.setItem(key, JSON.stringify(arr)); }
-// URL GAS dicari di SEMUA tempat penyimpanan agar Pengaturan utama, Wizard,
-// dan Pengaturan Sheets SKDR selalu memakai URL yang sama.
+// URL GAS: mode pelapor (ada ?gas= di URL) → pakai dari URL saja, jangan sentuh localStorage
+// Mode admin → cari dari localStorage per-puskesmas
+let _gasUrlOverride = ""; // diset oleh setupInit saat mode pelapor
 function getActiveSheetUrl() {
+  if (_gasUrlOverride) return _gasUrlOverride;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(LS_KEYS.settings) || "{}"); } catch(e) {}
-  let skdrSet = {};
-  try { skdrSet = JSON.parse(localStorage.getItem("skdr_settings_v1") || "{}"); } catch(e) {}
   const cfg = getSetupConfig();
   return (saved.sheetUrl || "").trim()
       || (cfg && cfg.gasUrl ? String(cfg.gasUrl).trim() : "")
-      || (localStorage.getItem("skdr_sheet_url") || "").trim()
-      || (skdrSet.sheetUrl || "").trim()
-      || (!cfg ? DEFAULT_SHEET_URL : "");
+      || "";
 }
 // Simpan URL ke semua tempat sekaligus
 function setActiveSheetUrl(url) {
@@ -2062,9 +2060,7 @@ function setActiveSheetUrl(url) {
   try { s = JSON.parse(localStorage.getItem(LS_KEYS.settings) || "{}"); } catch(e) {}
   s.sheetUrl = url;
   localStorage.setItem(LS_KEYS.settings, JSON.stringify(s));
-  if (url) localStorage.setItem("skdr_sheet_url", url); else localStorage.removeItem("skdr_sheet_url");
-  const cfg = getSetupConfig();
-  if (cfg) { cfg.gasUrl = url; localStorage.setItem("waspadane_setup", JSON.stringify(cfg)); }
+  // Hanya update state di memori; jangan tulis ke waspadane_setup (itu milik admin, bukan pelapor)
   if (typeof state !== "undefined") state.settings.sheetUrl = url;
 }
 function loadSettings() {
@@ -3011,7 +3007,9 @@ function setupInit() {
     // Mode pelapor: HANYA pakai nama & gasUrl dari URL parameter
     // JANGAN pakai config dari localStorage (itu milik admin puskesmas lain)
     const namaFromUrl = decodeURIComponent(puskesmasFromUrl);
-    const gasFromUrl  = new URLSearchParams(window.location.search).get("gas") || "";
+    const gasFromUrl  = urlParams.get("gas") ? decodeURIComponent(urlParams.get("gas")) : "";
+    // Set override GAS URL — ini yang dipakai getActiveSheetUrl(), tidak menyentuh localStorage lain
+    _gasUrlOverride = gasFromUrl;
     const cfgPelapor  = { namaPuskesmas: namaFromUrl, gasUrl: gasFromUrl };
     applySetupConfig(cfgPelapor);
     return; // Jangan tampilkan wizard
