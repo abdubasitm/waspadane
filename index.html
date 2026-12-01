@@ -803,6 +803,15 @@
 
   <!-- ======================= TAB: DASHBOARD ======================= -->
   <section id="panel-dashboard" class="tab-panel">
+    <div class="card" id="bulCard">
+      <h2 style="margin:0">📰 Buletin Epidemiologi Mingguan</h2>
+      <p class="sub" style="margin:4px 0 10px">Susun buletin otomatis dari data laporan, lalu edit teksnya dan cetak / simpan sebagai PDF.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+        <div><label style="font-size:12px;font-weight:600">Minggu epidemiologi</label><br><select id="bulMinggu" style="min-width:150px"></select></div>
+        <div><label style="font-size:12px;font-weight:600">Penyakit fokus</label><br><select id="bulFokus" style="min-width:220px"></select></div>
+        <button class="btn" onclick="bulBuat()">Buat Buletin</button>
+      </div>
+    </div>
     <div class="stat-row">
       <div class="stat-card"><div class="num" id="statTotalKasus">0</div><div class="lbl">Total Laporan Kasus</div></div>
       <div class="stat-card"><div class="num" id="statTotalBencana">0</div><div class="lbl">Total Laporan Bencana</div></div>
@@ -1015,17 +1024,9 @@ const UNIT_PELAPOR_LIST_DEFAULT = [
 function getSetupConfig() {
   try { return JSON.parse(localStorage.getItem("waspadane_setup") || "null"); } catch(e){ return null; }
 }
-// DESA_LIST & UNIT_PELAPOR_LIST dibuat var agar bisa diupdate saat applySetupConfig dipanggil
-// (mode pelapor via URL ?puskesmas= akan mengisi dari GAS/data puskesmas yang benar)
-var DESA_LIST = DESA_LIST_DEFAULT.slice();
-var UNIT_PELAPOR_LIST = UNIT_PELAPOR_LIST_DEFAULT.slice();
-// Fungsi untuk update keduanya — dipanggil dari applySetupConfig
-function updateDesaUnitList(cfg) {
-  if (cfg && cfg.desa && cfg.desa.length) DESA_LIST = cfg.desa;
-  else DESA_LIST = DESA_LIST_DEFAULT.slice();
-  if (cfg && cfg.unit && cfg.unit.length) UNIT_PELAPOR_LIST = cfg.unit;
-  else UNIT_PELAPOR_LIST = UNIT_PELAPOR_LIST_DEFAULT.slice();
-}
+const _setupCfg = getSetupConfig();
+const DESA_LIST = (_setupCfg && _setupCfg.desa && _setupCfg.desa.length) ? _setupCfg.desa : DESA_LIST_DEFAULT;
+const UNIT_PELAPOR_LIST = (_setupCfg && _setupCfg.unit && _setupCfg.unit.length) ? _setupCfg.unit : UNIT_PELAPOR_LIST_DEFAULT;
 
 // 24 penyakit potensial KLB/wabah SKDR + gejala kunci (checklist) per penyakit.
 // "kode" mengikuti kode SMS W2 SKDR resmi (A-Z, tanpa I & O).
@@ -2032,34 +2033,23 @@ function skdrInit() {
 // Contoh: "https://script.google.com/macros/s/AKfycbXXXXXXXXXXXX/exec"
 const DEFAULT_SHEET_URL = "https://script.google.com/macros/s/AKfycbxWf7EWMXpiejkxzr9XXzi8NTmGyp0DePzPWrdtovLa7fOV6Z1R8YQPvUucWd_dFUrC/exec"; // URL Google Apps Script WASPADANE
 
-// LS_KEYS dibuat dinamis per puskesmas agar data tidak tercampur antar puskesmas
-// Key default dipakai sementara sebelum nama puskesmas diketahui
-let _lsPkm = "default";
-function _lsKey(base) { return base + "__" + _lsPkm.replace(/[^a-zA-Z0-9]/g, "_"); }
-const LS_KEYS = {
-  get kasus()    { return _lsKey("skdr_kasus_v1"); },
-  get bencana()  { return _lsKey("skdr_bencana_v1"); },
-  get settings() { return _lsKey("skdr_settings_v1"); },
-  get penyakit() { return _lsKey("skdr_penyakit_v1"); }
-};
-function lsSetPuskesmas(nama) {
-  if (!nama) return;
-  _lsPkm = nama;
-}
+const LS_KEYS = { kasus: "skdr_kasus_v1", bencana: "skdr_bencana_v1", settings: "skdr_settings_v1", penyakit: "skdr_penyakit_v1" };
 
 function loadArr(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } }
 function saveArr(key, arr) { localStorage.setItem(key, JSON.stringify(arr)); }
-// URL GAS: mode pelapor (ada ?gas= di URL) → pakai dari URL saja, jangan sentuh localStorage
-// Mode admin → cari dari localStorage per-puskesmas
-let _gasUrlOverride = ""; // diset oleh setupInit saat mode pelapor
+// URL GAS dicari di SEMUA tempat penyimpanan agar Pengaturan utama, Wizard,
+// dan Pengaturan Sheets SKDR selalu memakai URL yang sama.
 function getActiveSheetUrl() {
-  if (_gasUrlOverride) return _gasUrlOverride;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(LS_KEYS.settings) || "{}"); } catch(e) {}
+  let skdrSet = {};
+  try { skdrSet = JSON.parse(localStorage.getItem("skdr_settings_v1") || "{}"); } catch(e) {}
   const cfg = getSetupConfig();
   return (saved.sheetUrl || "").trim()
       || (cfg && cfg.gasUrl ? String(cfg.gasUrl).trim() : "")
-      || "";
+      || (localStorage.getItem("skdr_sheet_url") || "").trim()
+      || (skdrSet.sheetUrl || "").trim()
+      || (!cfg ? DEFAULT_SHEET_URL : "");
 }
 // Simpan URL ke semua tempat sekaligus
 function setActiveSheetUrl(url) {
@@ -2068,7 +2058,9 @@ function setActiveSheetUrl(url) {
   try { s = JSON.parse(localStorage.getItem(LS_KEYS.settings) || "{}"); } catch(e) {}
   s.sheetUrl = url;
   localStorage.setItem(LS_KEYS.settings, JSON.stringify(s));
-  // Hanya update state di memori; jangan tulis ke waspadane_setup (itu milik admin, bukan pelapor)
+  if (url) localStorage.setItem("skdr_sheet_url", url); else localStorage.removeItem("skdr_sheet_url");
+  const cfg = getSetupConfig();
+  if (cfg) { cfg.gasUrl = url; localStorage.setItem("waspadane_setup", JSON.stringify(cfg)); }
   if (typeof state !== "undefined") state.settings.sheetUrl = url;
 }
 function loadSettings() {
@@ -2646,6 +2638,7 @@ function renderTrenPenyakitChart(kasus) {
 
 function renderDashboard() {
   const kasus = state.kasus;
+  try { bulIsiPilihan(); } catch(e) { console.warn("bulletin", e); }
   // Stat cards selalu dari SEMUA kasus
   document.getElementById("statTotalKasus").textContent = kasus.length;
   document.getElementById("statTotalBencana").textContent = state.bencana.length;
@@ -3012,16 +3005,15 @@ function setupInit() {
   const puskesmasFromUrl = urlParams.get("puskesmas");
 
   if (puskesmasFromUrl) {
-    // Mode pelapor: HANYA pakai nama & gasUrl dari URL parameter
-    // JANGAN pakai config dari localStorage (itu milik admin puskesmas lain)
-    const namaFromUrl = decodeURIComponent(puskesmasFromUrl);
-    const gasFromUrl  = urlParams.get("gas") ? decodeURIComponent(urlParams.get("gas")) : "";
-    // Set override GAS URL — ini yang dipakai getActiveSheetUrl(), tidak menyentuh localStorage lain
-    _gasUrlOverride = gasFromUrl;
-    const cfgPelapor  = { namaPuskesmas: namaFromUrl, gasUrl: gasFromUrl };
-    applySetupConfig(cfgPelapor);
-    // Ambil daftar desa & unit dari GAS puskesmas ini (bukan dari localStorage admin lain)
-    if (gasFromUrl) _fetchConfigDariGas(gasFromUrl);
+    // Mode pelapor: gunakan config tersimpan jika ada, atau buat config minimal dari URL
+    const cfg = getSetupConfig();
+    if (cfg) {
+      applySetupConfig(cfg);
+    } else {
+      // Buat config sementara dari URL (tidak disimpan ke localStorage)
+      const cfgTemp = { namaPuskesmas: decodeURIComponent(puskesmasFromUrl) };
+      applySetupConfig(cfgTemp);
+    }
     return; // Jangan tampilkan wizard
   }
 
@@ -3036,61 +3028,11 @@ function setupInit() {
 
 function applySetupConfig(cfg) {
   if (!cfg || !cfg.namaPuskesmas) return;
-  // Set localStorage key per puskesmas SEBELUM load data
-  lsSetPuskesmas(cfg.namaPuskesmas);
-  // Update DESA_LIST & UNIT_PELAPOR_LIST sesuai puskesmas ini
-  updateDesaUnitList(cfg);
-  // Reload state dari localStorage yang sudah benar (per puskesmas)
-  state.kasus   = loadArr(LS_KEYS.kasus);
-  state.bencana = loadArr(LS_KEYS.bencana);
-  state.settings = loadSettings();
-  state.penyakit = getPenyakitList();
-  // Jika gasUrl ada di cfg, simpan ke settings puskesmas ini (hanya mode admin)
-  if (cfg.gasUrl && !_gasUrlOverride) {
-    const s = loadSettings();
-    s.sheetUrl = cfg.gasUrl;
-    saveSettings(s);
-  }
   // Header subtitle (di bawah WASPADANE)
   const headerSub = document.getElementById("headerNamaPuskesmas");
   if (headerSub) headerSub.textContent = cfg.namaPuskesmas;
   // Judul tab browser
   document.title = "WASPADANE — " + cfg.namaPuskesmas;
-  // Jika mode pelapor via URL, tarik config desa/unit dari GAS puskesmas ini
-  if (_gasUrlOverride) _fetchConfigDariGas(_gasUrlOverride);
-}
-
-// Kirim daftar desa & unit ke GAS via GET (lebih reliable dari POST di GAS)
-async function _pushConfigKeGas(gasUrl, desa, unit) {
-  if (!gasUrl) return;
-  try {
-    const sep = gasUrl.includes("?") ? "&" : "?";
-    const payload = encodeURIComponent(JSON.stringify({ desa: desa || [], unit: unit || [] }));
-    await fetch(gasUrl + sep + "action=saveConfig&payload=" + payload, {
-      method: "GET", redirect: "follow"
-    });
-  } catch(e) { /* tidak masalah jika gagal */ }
-}
-
-// Ambil desa & unit dari GAS puskesmas pelapor (agar tidak pakai desa milik admin lain)
-async function _fetchConfigDariGas(gasUrl) {
-  if (!gasUrl) return;
-  try {
-    const sep = gasUrl.includes("?") ? "&" : "?";
-    const res = await fetch(gasUrl + sep + "action=getConfig", { redirect: "follow" });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data && data.status === "ok" && (data.desa||[]).length > 0) {
-      // Hanya update jika GAS benar-benar punya data (Config sudah diisi admin)
-      updateDesaUnitList({ desa: data.desa || [], unit: data.unit || [] });
-      // Re-render semua dropdown desa & unit di DOM dengan data terbaru dari GAS
-      if (document.getElementById("desaKasus"))        renderDesaOptions("desaKasus");
-      if (document.getElementById("desaBencana"))      renderDesaOptions("desaBencana");
-      if (document.getElementById("unitPelapor"))      fillSelect("unitPelapor", UNIT_PELAPOR_LIST, "Pilih unit pelapor");
-      if (document.getElementById("unitPelaporBencana")) fillSelect("unitPelaporBencana", UNIT_PELAPOR_LIST, "Pilih unit pelapor");
-      if (document.getElementById("inputUnitDefault")) fillSelect("inputUnitDefault", UNIT_PELAPOR_LIST, "(tidak ada default)");
-    }
-  } catch(e) { /* gagal ambil config — pakai default */ }
 }
 
 function setupNext(step) {
@@ -3179,9 +3121,6 @@ async function setupSimpan() {
   }
   if (gasUrl) setActiveSheetUrl(gasUrl);
 
-  // Simpan desa & unit ke GAS agar pelapor bisa ambil via getConfig
-  if (gasUrl) _pushConfigKeGas(gasUrl, desa, unit);
-
   location.reload();
 }
 /* ============================= END SETUP WIZARD ============================= */
@@ -3202,12 +3141,10 @@ function cfgLoadForm() {
     const activeUrl = s.sheetUrl || cfg.gasUrl || "";
     cfgGas.value = (activeUrl === DEFAULT_SHEET_URL) ? "" : activeUrl;
   }
-  // Tampilkan link untuk pelapor (sertakan gasUrl agar pelapor bisa sync ke GAS yang benar)
+  // Tampilkan link untuk pelapor
   if (cfg.namaPuskesmas) {
     const baseUrl = window.location.href.split("?")[0];
-    const activeGasUrl = (cfg.gasUrl || "").trim();
-    let linkPelapor = baseUrl + "?puskesmas=" + encodeURIComponent(cfg.namaPuskesmas);
-    if (activeGasUrl) linkPelapor += "&gas=" + encodeURIComponent(activeGasUrl);
+    const linkPelapor = baseUrl + "?puskesmas=" + encodeURIComponent(cfg.namaPuskesmas);
     const linkDiv = document.getElementById("cfgLinkPelapor");
     const linkUrl = document.getElementById("cfgLinkPelaporUrl");
     if (linkDiv) linkDiv.style.display = "block";
@@ -3257,9 +3194,6 @@ function cfgSimpan() {
   const cfg = { namaPuskesmas: nama, kabupaten: kab, desa, unit, gasUrl };
   localStorage.setItem("waspadane_setup", JSON.stringify(cfg));
   setActiveSheetUrl(urlBaru);
-
-  // Simpan desa & unit ke GAS agar pelapor bisa ambil via getConfig
-  if (gasUrl) _pushConfigKeGas(gasUrl, desa, unit);
 
   showToast(urlBerubah
     ? "✅ Konfigurasi disimpan. Data lama dibersihkan. Memuat ulang…"
@@ -4067,6 +4001,135 @@ function klasInit(){
     fi.value='';
     klasData=[];
   });
+}
+</script>
+
+<div id="bulModal" style="display:none;position:fixed;inset:0;z-index:9999;background:#0b1a1c;flex-direction:column;">
+  <div style="display:flex;gap:8px;align-items:center;padding:10px 14px;background:#0e4749;color:#fff;">
+    <b style="flex:1">Pratinjau Buletin</b>
+    <button class="btn" onclick="document.getElementById('bulFrame').contentWindow.print()">🖨 Cetak / Simpan PDF</button>
+    <button class="btn secondary" onclick="document.getElementById('bulModal').style.display='none'">Tutup</button>
+  </div>
+  <iframe id="bulFrame" style="flex:1;border:0;background:#e6ecec;width:100%"></iframe>
+</div>
+<script>
+/* ===== BULETIN EPIDEMIOLOGI MINGGUAN ===== */
+function bulEsc(t){return String(t==null?"":t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function bulIsoMonday(y,w){const j=new Date(y,0,4),dw=(j.getDay()+6)%7;const m=new Date(j);m.setDate(j.getDate()-dw+(w-1)*7);return m;}
+function bulTgl(d){return d.toLocaleDateString("id-ID",{day:"2-digit",month:"long",year:"numeric"});}
+function bulIsiPilihan(){
+  const sm=document.getElementById("bulMinggu"),sf=document.getElementById("bulFokus");
+  if(!sm||!sf)return;
+  const prev=sm.value,pf=sf.value;
+  const ws=[...new Set(state.kasus.map(k=>isoWeekKey(k.tanggal_lapor)).filter(w=>w!=="?"))].sort().reverse();
+  sm.innerHTML=ws.length?ws.map(w=>`<option value="${w}">Minggu ${w.split("-M")[1]} / ${w.split("-M")[0]}</option>`).join(""):'<option value="">Belum ada data</option>';
+  if(prev&&ws.includes(prev))sm.value=prev;
+  sf.innerHTML='<option value="">Otomatis (alert / terbanyak)</option>'+state.penyakit.map(p=>`<option value="${bulEsc(p.nama)}">${bulEsc(p.nama)}</option>`).join("");
+  sf.value=pf||"";
+}
+function bulSvg(labels,vals,color,rot,W,H){
+  const max=Math.max(...vals,1),n=vals.length||1,pl=30,pb=rot?85:22,pt=16,bw=(W-pl-8)/n;let h="";
+  for(let g=0;g<=4;g++){const y=pt+(H-pt-pb)*(1-g/4);h+=`<line x1="${pl}" x2="${W-6}" y1="${y}" y2="${y}" stroke="#ddd"/><text x="${pl-4}" y="${y+3}" font-size="9" text-anchor="end" fill="#555">${Math.round(max*g/4)}</text>`;}
+  vals.forEach((v,i)=>{const bh=(H-pt-pb)*v/max,x=pl+i*bw+bw*.15,y=H-pb-bh,lx=x+bw*.35,ly=H-pb+10;
+    h+=`<rect x="${x}" y="${y}" width="${bw*.7}" height="${bh}" fill="${color}"/><text x="${lx}" y="${y-3}" font-size="9" text-anchor="middle" fill="${color}" font-weight="700">${v}</text>`;
+    h+=rot?`<text transform="translate(${lx},${ly}) rotate(-40)" font-size="9" text-anchor="end" fill="#333">${bulEsc(labels[i])}</text>`:`<text x="${lx}" y="${ly+4}" font-size="9" text-anchor="middle" fill="#333">${bulEsc(labels[i])}</text>`;});
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${h}</svg>`;
+}
+function bulAlerts(kasus,mg){
+  const per={},semua=new Set();
+  kasus.forEach(k=>{const nm=k.nama_penyakit||"",w=isoWeekKey(k.tanggal_lapor);if(!nm||w==="?")return;(per[nm]=per[nm]||{})[w]=(per[nm][w]||0)+1;semua.add(w);});
+  const mgs=[...semua].sort(),out=[];
+  Object.entries(SKDR_FIX_CASE).forEach(([nama,cfg])=>{
+    const key=Object.keys(per).find(k=>k.toLowerCase().includes(nama.toLowerCase().split(" ")[1]||nama.toLowerCase().split(" ")[0])||nama.toLowerCase().includes(k.toLowerCase().split(" ")[1]||k.toLowerCase().split(" ")[0])||k.toLowerCase()===nama.toLowerCase());
+    if(!key)return;const j=per[key][mg]||0;if(j>=cfg.min)out.push({nama:key,jumlah:j});
+  });
+  Object.entries(SKDR_PENINGKATAN).forEach(([nama,cfg])=>{
+    const key=Object.keys(per).find(k=>k.toLowerCase()===nama.toLowerCase()||k.toLowerCase().includes(nama.toLowerCase())||nama.toLowerCase().includes(k.toLowerCase()));
+    if(!key)return;const j=per[key][mg]||0;if(j<cfg.min)return;
+    const prev=mgs.filter(m=>m<mg).slice(-4);
+    if(!prev.length){out.push({nama:key,jumlah:j});return;}
+    const avg=prev.reduce((a,m)=>a+(per[key][m]||0),0)/prev.length;
+    if(j>avg*cfg.factor&&!out.find(o=>o.nama===key))out.push({nama:key,jumlah:j});
+  });
+  return out.sort((a,b)=>b.jumlah-a.jumlah);
+}
+function bulBuat(){
+  const mg=document.getElementById("bulMinggu").value;
+  if(!mg){toast("Belum ada data laporan kasus.");return;}
+  const Y=parseInt(mg.split("-M")[0]),W=parseInt(mg.split("-M")[1]);
+  const kasus=state.kasus,wkOf=k=>isoWeekKey(k.tanggal_lapor);
+  const inYear=kasus.filter(k=>{const w=wkOf(k);return w!=="?"&&parseInt(w)===Y&&parseInt(w.split("-M")[1])<=W;});
+  const wkNum=k=>parseInt(wkOf(k).split("-M")[1]);
+  const kini=inYear.filter(k=>wkNum(k)===W);
+  const cnt=(arr,f)=>{const o={};arr.forEach(x=>{const v=f(x);if(v)o[v]=(o[v]||0)+1;});return o;};
+  const kum=cnt(inYear,k=>k.nama_penyakit),mingguIni=cnt(kini,k=>k.nama_penyakit);
+  const kumSorted=Object.entries(kum).sort((a,b)=>b[1]-a[1]);
+  const totalKum=inYear.length,totalKini=kini.length,namaKini=Object.keys(mingguIni).sort((a,b)=>mingguIni[b]-mingguIni[a]);
+  const alerts=bulAlerts(kasus.filter(k=>{const w=wkOf(k);return w!=="?"&&w<=mg;}),mg);
+  const alertNames=alerts.map(a=>a.nama);
+  const fokus=document.getElementById("bulFokus").value||alertNames[0]||namaKini[0]||(kumSorted[0]&&kumSorted[0][0])||"";
+  const weeks=Array.from({length:W},(_,i)=>i+1),lab=weeks.map(w=>"M-"+w),step=Math.max(1,Math.ceil(W/10));
+  const labT=lab.map((l,i)=>i%step===0?l:"");
+  const series=nm=>weeks.map(w=>inYear.filter(k=>k.nama_penyakit===nm&&wkNum(k)===w).length);
+  const kF=inYear.filter(k=>k.nama_penyakit===fokus);
+  const umur=[["< 1 th",0],["1-4 th",0],["5-9 th",0],["10-14 th",0],["≥ 15 th",0]];
+  kF.forEach(k=>{let n=parseFloat(k.umur);if(isNaN(n))return;if(k.umur_satuan==="Bulan")n/=12;else if(k.umur_satuan==="Hari")n/=365;umur[n<1?0:n<5?1:n<10?2:n<15?3:4][1]++;});
+  const desaC=cnt(kF,k=>k.desa||"Tidak diketahui"),desaS=Object.entries(desaC).sort((a,b)=>b[1]-a[1]).slice(0,12);
+  const senin=bulIsoMonday(Y,W),minggu=new Date(senin);minggu.setDate(senin.getDate()+6);
+  const benc=state.bencana.filter(b=>isoWeekKey(b.tanggal_kejadian)===mg);
+  const ag=(typeof skdrGetAggr==="function")?skdrGetAggr(Y,W):{keys:[]};
+  const nUnit=(typeof SKDR_FASYANKES!=="undefined")?SKDR_FASYANKES.length:0;
+  const pctLapor=(ag.keys.length&&nUnit)?Math.round(ag.keys.length/nUnit*100)+"%":"[isi manual]";
+  const dari=(arr,n)=>arr.slice(0,n).map(x=>x[0]);
+  const daftar=a=>a.length<=1?(a[0]||"-"):a.slice(0,-1).join(", ")+" dan "+a[a.length-1];
+  const topKum=daftar(dari(kumSorted,3).map(bulEsc));
+  const desaTop=desaS.filter(d=>d[1]===(desaS[0]&&desaS[0][1])).map(d=>d[0]);
+  const trenNama=dari(kumSorted,4).map(x=>x);
+  const bencText=benc.length?`Terdapat ${benc.length} kejadian bencana: ${daftar(benc.map(b=>bulEsc(b.jenis_bencana)+" di "+bulEsc(b.desa)))}.`:"Tidak ada bencana yang terjadi di wilayah kerja Puskesmas minggu ini.";
+  const css=`*{box-sizing:border-box}body{margin:0;background:#e6ecec;font-family:"Segoe UI",Roboto,Arial,sans-serif;color:#17323a;line-height:1.5}
+.page{width:794px;min-height:1123px;margin:14px auto;background:#fbfbf8;position:relative;overflow:hidden;padding-bottom:70px;box-shadow:0 2px 12px rgba(0,0,0,.25)}
+.top{background:#14868c;color:#fff;text-align:center;padding:14px 20px}.top h1{margin:0;font-size:21px}.top p{margin:2px 0 0;font-size:11px}
+.top.sm{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:12px 24px}.top.sm b{font-size:22px}.top.sm span{font-size:13px;text-align:right}
+.judul{margin:16px auto;width:78%;border:2px solid #14868c;border-radius:26px;text-align:center;padding:8px;color:#14868c;font-weight:700}
+.sec{margin:14px 18px 8px 10px;background:#d3eef0;border-radius:0 30px 30px 0;padding:6px 18px;color:#14868c;font-size:21px;font-weight:800;width:85%}
+.sub{margin:12px 18px 6px;background:#c3d9ee;border-radius:0 20px 20px 0;padding:4px 14px;color:#0e4749;font-weight:700;width:70%}
+p,li{font-size:12.5px;text-align:justify}.pad{padding:0 30px}
+ol.rg{margin:0 30px;padding:0;list-style:none;border-top:1px solid #0e4749;counter-reset:n}ol.rg li{padding:8px 14px;border-bottom:1px solid #0e4749;counter-increment:n}ol.rg li:nth-child(odd){background:#9fdfdc}ol.rg li::before{content:counter(n) ". ";font-weight:600}
+.row{display:flex;gap:10px;padding:0 24px}.kpi{flex:1;text-align:center}.kpi b{display:block;font-size:30px;color:#14868c;line-height:1.1}.kpi small{color:#5b6f73}
+.card{border:1px solid #222;background:#fff;margin:6px 24px;padding:6px}.card h4{margin:0 0 2px;background:#fbf7d5;text-align:center;font-size:13px;color:#0e4749}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 24px}.g2 .card{margin:0}
+.foot{position:absolute;left:0;right:0;bottom:0;height:46px;background:#14868c;color:#fff;text-align:right;padding:10px 30px;font-size:20px;font-weight:700}
+[contenteditable]:hover{outline:1px dashed #14868c}@media print{body{background:#fff}.page{margin:0;box-shadow:none;page-break-after:always}}`;
+  const head=`<div class="top sm"><b>BULETIN PKM</b><span>SISTEM KEWASPADAAN DINI DAN RESPON<br><b style="font-size:15px">MINGGU ${W} TAHUN ${Y}</b></span></div>`;
+  const kesimpulan=`<li>Pada minggu ke-${W} terdapat <b>${alerts.length}</b> alert pada aplikasi SKDR${alerts.length?": "+daftar(alertNames.map(bulEsc)):""}.</li><li>Penyakit yang muncul pada minggu ke-${W}: ${daftar(namaKini.map(bulEsc))||"-"}, dengan total <b>${totalKini} kasus</b>.</li>${fokus?`<li>Kasus <b>${bulEsc(fokus)}</b> sampai minggu ke-${W} berjumlah <b>${kF.length}</b> kasus${desaTop.length?", terbanyak di "+daftar(desaTop.map(bulEsc)):""}.</li>`:""}`;
+  const html=`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><style>${css}</style></head><body>
+<section class="page"><div class="top"><h1>SISTEM KEWASPADAAN DINI DAN RESPON (SKDR)<br>${bulEsc((typeof getSetupConfig==="function"&&getSetupConfig()&&getSetupConfig().namaPuskesmas)||"PUSKESMAS")}</h1></div>
+<div class="judul">BULETIN EPIDEMIOLOGI<br>MINGGU ${W} TAHUN ${Y} (${bulTgl(senin).toUpperCase()} - ${bulTgl(minggu).toUpperCase()})</div>
+<div class="sec">RINGKASAN MINGGU INI</div>
+<ol class="rg" contenteditable><li>Jumlah jenis penyakit yang dilaporkan pada minggu ini sebanyak <b>${namaKini.length}</b> penyakit dengan total <b>${totalKini}</b> kasus.</li>
+<li>Terdapat <b>${alerts.length}</b> alert yang muncul dalam aplikasi SKDR${alerts.length?" yaitu "+daftar(alertNames.map(bulEsc)):""}.</li>
+<li>Persentase unit pelapor yang melapor pada minggu ini adalah <b>${pctLapor}</b>.</li>
+<li>Kasus yang ditemukan pada minggu ini antara lain ${daftar(namaKini.map(bulEsc))||"-"}.</li>
+<li>${bencText}</li></ol>
+<div class="sec">CAPAIAN INDIKATOR SKDR</div>
+<div class="row"><div class="kpi"><b>${totalKum}</b><small>total kasus minggu 1 - ${W}</small></div><div class="kpi"><b>${totalKini}</b><small>kasus minggu ke-${W}</small></div><div class="kpi"><b>${pctLapor}</b><small>unit melapor minggu ini</small></div></div>
+<p class="pad" contenteditable style="margin-top:12px">Ketepatan dan kelengkapan pelaporan per unit pelapor: <b>[isi manual]</b>. Respon alert kurang dari 24 jam: <b>[isi manual]</b>.</p>
+<div class="foot">1</div></section>
+<section class="page">${head}<div class="sec">LAPORAN SURVEILANS BERBASIS INDIKATOR</div>
+<div class="sub">Grafik Penyakit SKDR Minggu 1 - ${W}</div><div class="card">${bulSvg(kumSorted.map(x=>x[0]),kumSorted.map(x=>x[1]),"#2b8cb8",true,700,250)}</div>
+<div class="sub">Tren Penyakit SKDR M1 - M${W} Tahun ${Y}</div>
+<div class="g2">${trenNama.map(([nm])=>`<div class="card"><h4>${bulEsc(nm)}</h4>${bulSvg(labT,series(nm),"#3b7dd8",false,330,140)}</div>`).join("")}</div>
+<p class="pad" contenteditable style="margin-top:10px">Total kasus SKDR minggu ke-1 sampai ${W} adalah <b>${totalKum} kasus</b>. Penyakit terbanyak adalah ${topKum}.</p><div class="foot">2</div></section>
+<section class="page">${head}<div class="sec">FOKUS PENYAKIT MINGGU INI</div><div class="sub">${bulEsc(fokus||"-")}</div>
+<p class="pad" contenteditable>Penyakit yang menjadi fokus pada minggu ke-${W} Tahun ${Y} adalah <b>${bulEsc(fokus||"-")}</b>. Jumlah kasus pada minggu ini <b>${mingguIni[fokus]||0}</b> dan kumulatif sampai minggu ke-${W} sebanyak <b>${kF.length}</b> kasus.</p>
+<div class="sub">Variabel berdasarkan waktu</div><div class="card">${bulSvg(labT,series(fokus),"#3b7dd8",false,700,150)}</div>
+<div class="sub">Variabel berdasarkan orang (kelompok umur)</div><div class="card">${bulSvg(umur.map(u=>u[0]),umur.map(u=>u[1]),"#0e4f77",false,700,140)}</div>
+<div class="sub">Variabel berdasarkan tempat (desa)</div><div class="card">${desaS.length?bulSvg(desaS.map(d=>d[0]),desaS.map(d=>d[1]),"#1b6b2e",true,700,190):"<p>Belum ada data desa.</p>"}</div>
+<div class="sec">KESIMPULAN</div><ul class="pad" contenteditable style="margin:0">${kesimpulan}</ul>
+<div class="sec">REKOMENDASI</div><ul class="pad" contenteditable style="margin:0"><li>Merespon setiap alert yang muncul kurang dari 24 jam di aplikasi SKDR.</li><li>Meningkatkan kewaspadaan pada penyakit yang mengalami peningkatan${fokus?", terutama "+bulEsc(fokus):""}.</li><li>Monitoring dan evaluasi unit pelapor yang belum mencapai target indikator SKDR.</li></ul>
+<p class="pad" contenteditable style="margin-top:14px">DISUSUN OLEH<br><b>[nama penyusun]</b><br>Epidemiolog Kesehatan</p><div class="foot">3</div></section></body></html>`;
+  document.getElementById("bulFrame").srcdoc=html;
+  document.getElementById("bulModal").style.display="flex";
 }
 </script>
 </body>
