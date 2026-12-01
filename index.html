@@ -1015,9 +1015,17 @@ const UNIT_PELAPOR_LIST_DEFAULT = [
 function getSetupConfig() {
   try { return JSON.parse(localStorage.getItem("waspadane_setup") || "null"); } catch(e){ return null; }
 }
-const _setupCfg = getSetupConfig();
-const DESA_LIST = (_setupCfg && _setupCfg.desa && _setupCfg.desa.length) ? _setupCfg.desa : DESA_LIST_DEFAULT;
-const UNIT_PELAPOR_LIST = (_setupCfg && _setupCfg.unit && _setupCfg.unit.length) ? _setupCfg.unit : UNIT_PELAPOR_LIST_DEFAULT;
+// DESA_LIST & UNIT_PELAPOR_LIST dibuat var agar bisa diupdate saat applySetupConfig dipanggil
+// (mode pelapor via URL ?puskesmas= akan mengisi dari GAS/data puskesmas yang benar)
+var DESA_LIST = DESA_LIST_DEFAULT.slice();
+var UNIT_PELAPOR_LIST = UNIT_PELAPOR_LIST_DEFAULT.slice();
+// Fungsi untuk update keduanya — dipanggil dari applySetupConfig
+function updateDesaUnitList(cfg) {
+  if (cfg && cfg.desa && cfg.desa.length) DESA_LIST = cfg.desa;
+  else DESA_LIST = DESA_LIST_DEFAULT.slice();
+  if (cfg && cfg.unit && cfg.unit.length) UNIT_PELAPOR_LIST = cfg.unit;
+  else UNIT_PELAPOR_LIST = UNIT_PELAPOR_LIST_DEFAULT.slice();
+}
 
 // 24 penyakit potensial KLB/wabah SKDR + gejala kunci (checklist) per penyakit.
 // "kode" mengikuti kode SMS W2 SKDR resmi (A-Z, tanpa I & O).
@@ -3012,6 +3020,8 @@ function setupInit() {
     _gasUrlOverride = gasFromUrl;
     const cfgPelapor  = { namaPuskesmas: namaFromUrl, gasUrl: gasFromUrl };
     applySetupConfig(cfgPelapor);
+    // Ambil daftar desa & unit dari GAS puskesmas ini (bukan dari localStorage admin lain)
+    if (gasFromUrl) _fetchConfigDariGas(gasFromUrl);
     return; // Jangan tampilkan wizard
   }
 
@@ -3028,22 +3038,56 @@ function applySetupConfig(cfg) {
   if (!cfg || !cfg.namaPuskesmas) return;
   // Set localStorage key per puskesmas SEBELUM load data
   lsSetPuskesmas(cfg.namaPuskesmas);
-  // Jika ada gasUrl di cfg, simpan ke settings puskesmas ini
-  if (cfg.gasUrl) {
-    const s = loadSettings();
-    s.sheetUrl = cfg.gasUrl;
-    saveSettings(s);
-  }
+  // Update DESA_LIST & UNIT_PELAPOR_LIST sesuai puskesmas ini
+  updateDesaUnitList(cfg);
   // Reload state dari localStorage yang sudah benar (per puskesmas)
   state.kasus   = loadArr(LS_KEYS.kasus);
   state.bencana = loadArr(LS_KEYS.bencana);
   state.settings = loadSettings();
   state.penyakit = getPenyakitList();
+  // Jika gasUrl ada di cfg, simpan ke settings puskesmas ini (hanya mode admin)
+  if (cfg.gasUrl && !_gasUrlOverride) {
+    const s = loadSettings();
+    s.sheetUrl = cfg.gasUrl;
+    saveSettings(s);
+  }
   // Header subtitle (di bawah WASPADANE)
   const headerSub = document.getElementById("headerNamaPuskesmas");
   if (headerSub) headerSub.textContent = cfg.namaPuskesmas;
   // Judul tab browser
   document.title = "WASPADANE — " + cfg.namaPuskesmas;
+  // Jika mode pelapor via URL, tarik config desa/unit dari GAS puskesmas ini
+  if (_gasUrlOverride) _fetchConfigDariGas(_gasUrlOverride);
+}
+
+// Kirim daftar desa & unit ke GAS (dipanggil saat admin simpan pengaturan)
+async function _pushConfigKeGas(gasUrl, desa, unit) {
+  if (!gasUrl) return;
+  try {
+    const sep = gasUrl.includes("?") ? "&" : "?";
+    await fetch(gasUrl + sep + "action=saveConfig", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ desa: desa || [], unit: unit || [] }),
+      redirect: "follow"
+    });
+  } catch(e) { /* tidak masalah jika gagal, data tetap tersimpan lokal */ }
+}
+
+// Ambil desa & unit dari GAS puskesmas pelapor (agar tidak pakai desa milik admin lain)
+async function _fetchConfigDariGas(gasUrl) {
+  if (!gasUrl) return;
+  try {
+    const sep = gasUrl.includes("?") ? "&" : "?";
+    const res = await fetch(gasUrl + sep + "action=getConfig", { redirect: "follow" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.status === "ok") {
+      updateDesaUnitList({ desa: data.desa || [], unit: data.unit || [] });
+      // Re-render dropdown desa di form lapor jika sudah tampil
+      if (typeof renderFormDesaOptions === "function") renderFormDesaOptions();
+    }
+  } catch(e) { /* gagal ambil config — pakai default */ }
 }
 
 function setupNext(step) {
@@ -3132,6 +3176,9 @@ async function setupSimpan() {
   }
   if (gasUrl) setActiveSheetUrl(gasUrl);
 
+  // Simpan desa & unit ke GAS agar pelapor bisa ambil via getConfig
+  if (gasUrl) _pushConfigKeGas(gasUrl, desa, unit);
+
   location.reload();
 }
 /* ============================= END SETUP WIZARD ============================= */
@@ -3207,6 +3254,9 @@ function cfgSimpan() {
   const cfg = { namaPuskesmas: nama, kabupaten: kab, desa, unit, gasUrl };
   localStorage.setItem("waspadane_setup", JSON.stringify(cfg));
   setActiveSheetUrl(urlBaru);
+
+  // Simpan desa & unit ke GAS agar pelapor bisa ambil via getConfig
+  if (gasUrl) _pushConfigKeGas(gasUrl, desa, unit);
 
   showToast(urlBerubah
     ? "✅ Konfigurasi disimpan. Data lama dibersihkan. Memuat ulang…"
