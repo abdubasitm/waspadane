@@ -809,8 +809,29 @@
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
         <div><label style="font-size:12px;font-weight:600">Minggu epidemiologi</label><br><select id="bulMinggu" style="min-width:150px"></select></div>
         <div><label style="font-size:12px;font-weight:600">Penyakit fokus</label><br><select id="bulFokus" style="min-width:220px"></select></div>
+        <div><label style="font-size:12px;font-weight:600">Batas lapor tepat waktu</label><br>
+          <select id="bulBatas" style="min-width:200px">
+            <option value="1|12|0">Senin 12.00 (setelah minggu berakhir)</option>
+            <option value="1|23|59">Senin 23.59</option>
+            <option value="2|12|0">Selasa 12.00</option>
+            <option value="0|23|59">Minggu 23.59 (akhir minggu)</option>
+          </select></div>
         <button class="btn" onclick="bulBuat()">Buat Buletin</button>
       </div>
+      <div style="margin-top:12px;padding-top:10px;border-top:1px dashed #cfd8d8;font-size:12.5px">
+        <b>Data historis untuk garis Minimal / Maksimal</b> (4 tahun sebelumnya, per penyakit per minggu)<br>
+        <span id="bulHistInfo" style="color:#5b6f73"></span><br>
+        <button class="btn secondary" style="margin-top:6px" onclick="document.getElementById('bulHistFile').click()">Impor CSV</button>
+        <button class="btn secondary" onclick="bulHistTemplate()">Unduh template</button>
+        <button class="btn secondary" onclick="bulHistHapus()">Hapus data impor</button>
+        <input type="file" id="bulHistFile" accept=".csv,text/csv" style="display:none" onchange="bulHistImpor(this)">
+      </div>
+    </div>
+    <div class="card" id="bulArsip">
+      <h2 style="margin:0">🗂 Arsip Buletin Mingguan</h2>
+      <p class="sub" style="margin:4px 0 10px">Klik salah satu minggu di bawah, maka kertas buletinnya langsung terbuka di jendela baru dan bisa diunduh sebagai PDF atau Word.</p>
+      <button class="btn secondary" onclick="bulArsipMuat(true)">↻ Muat ulang arsip</button>
+      <div id="bulArsipList" style="margin-top:10px"></div>
     </div>
     <div class="stat-row">
       <div class="stat-card"><div class="num" id="statTotalKasus">0</div><div class="lbl">Total Laporan Kasus</div></div>
@@ -948,7 +969,7 @@
           <span id="cfgLinkPelaporUrl" style="font-family:monospace;font-size:12px;word-break:break-all;color:#2a6b5a;"></span><br>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn" onclick="cfgCopyLink()" style="padding:5px 14px;font-size:12px;">📋 Salin Link</button>
-            <span style="font-size:11.5px;color:#666;align-self:center;">Bagikan link ini ke petugas — mereka langsung bisa lapor tanpa isi setup</span>
+            <span style="font-size:11.5px;color:#666;align-self:center;">Link ini membawa nama puskesmas, daftar desa, daftar unit, dan URL Google Sheets Anda, jadi petugas langsung bisa lapor tanpa isi setup. Jika daftar desa/unit diubah, bagikan ulang link yang baru.</span>
           </div>
         </div>
       </div>
@@ -1024,6 +1045,28 @@ const UNIT_PELAPOR_LIST_DEFAULT = [
 function getSetupConfig() {
   try { return JSON.parse(localStorage.getItem("waspadane_setup") || "null"); } catch(e){ return null; }
 }
+/* Link unit pelapor membawa konfigurasi puskesmas (nama, desa, unit, URL Sheets) di parameter ?cfg=
+   Diimpor SEBELUM daftar desa/unit dibangun, lalu disimpan di perangkat pelapor. */
+function _b64uEnc(t){return btoa(unescape(encodeURIComponent(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+function _b64uDec(t){t=t.replace(/-/g,"+").replace(/_/g,"/");while(t.length%4)t+="=";return decodeURIComponent(escape(atob(t)));}
+(function _imporCfgDariLink(){
+  try{
+    const p=new URLSearchParams(location.search),raw=p.get("cfg");
+    if(!raw)return;
+    const o=JSON.parse(_b64uDec(raw)),cl=a=>Array.isArray(a)?a.map(x=>String(x).trim().slice(0,100)).filter(Boolean).slice(0,300):[];
+    const cfg={namaPuskesmas:String(o.n||p.get("puskesmas")||"").trim().slice(0,100),kabupaten:String(o.k||"").trim().slice(0,100),desa:cl(o.d),unit:cl(o.u),
+      gasUrl:/^https:\/\/script\.google\.com\/macros\//.test(o.g||"")?String(o.g):""};
+    if(!cfg.namaPuskesmas)return;
+    const lama=getSetupConfig(),beda=lama&&(lama.namaPuskesmas!==cfg.namaPuskesmas||(lama.gasUrl||"")!==cfg.gasUrl);
+    if(beda&&!confirm("Perangkat ini sebelumnya dipakai untuk "+lama.namaPuskesmas+".\nPindah ke "+cfg.namaPuskesmas+"? Data laporan yang tersimpan di perangkat ini akan dihapus."))return;
+    if(beda)["skdr_kasus_v1","skdr_bencana_v1","skdr_mingguan_v1","skdr_pending_sync"].forEach(k=>localStorage.removeItem(k));
+    localStorage.setItem("waspadane_setup",JSON.stringify(cfg));
+    localStorage.removeItem("skdr_sheet_url");if(cfg.gasUrl)localStorage.setItem("skdr_sheet_url",cfg.gasUrl);
+    let st={};try{st=JSON.parse(localStorage.getItem("skdr_settings_v1")||"{}");}catch(e){}
+    st.sheetUrl=cfg.gasUrl;localStorage.setItem("skdr_settings_v1",JSON.stringify(st));
+    history.replaceState(null,"",location.pathname+"?puskesmas="+encodeURIComponent(cfg.namaPuskesmas));
+  }catch(e){console.warn("Konfigurasi dari link tidak valid",e);}
+})();
 const _setupCfg = getSetupConfig();
 const DESA_LIST = (_setupCfg && _setupCfg.desa && _setupCfg.desa.length) ? _setupCfg.desa : DESA_LIST_DEFAULT;
 const UNIT_PELAPOR_LIST = (_setupCfg && _setupCfg.unit && _setupCfg.unit.length) ? _setupCfg.unit : UNIT_PELAPOR_LIST_DEFAULT;
@@ -3004,6 +3047,14 @@ function setupInit() {
   const urlParams = new URLSearchParams(window.location.search);
   const puskesmasFromUrl = urlParams.get("puskesmas");
 
+  if (urlParams.get("buletin")) {
+    // Tautan arsip buletin: tidak perlu wizard
+    const cfgB = getSetupConfig();
+    if (cfgB) applySetupConfig(cfgB);
+    else if (puskesmasFromUrl) applySetupConfig({ namaPuskesmas: decodeURIComponent(puskesmasFromUrl) });
+    return;
+  }
+
   if (puskesmasFromUrl) {
     // Mode pelapor: gunakan config tersimpan jika ada, atau buat config minimal dari URL
     const cfg = getSetupConfig();
@@ -3144,7 +3195,9 @@ function cfgLoadForm() {
   // Tampilkan link untuk pelapor
   if (cfg.namaPuskesmas) {
     const baseUrl = window.location.href.split("?")[0];
-    const linkPelapor = baseUrl + "?puskesmas=" + encodeURIComponent(cfg.namaPuskesmas);
+    const aktif = (typeof getActiveSheetUrl === "function" ? getActiveSheetUrl() : "") || cfg.gasUrl || "";
+    const paket = { n: cfg.namaPuskesmas, k: cfg.kabupaten || "", d: cfg.desa || [], u: cfg.unit || [], g: aktif };
+    const linkPelapor = baseUrl + "?puskesmas=" + encodeURIComponent(cfg.namaPuskesmas) + "&cfg=" + _b64uEnc(JSON.stringify(paket));
     const linkDiv = document.getElementById("cfgLinkPelapor");
     const linkUrl = document.getElementById("cfgLinkPelaporUrl");
     if (linkDiv) linkDiv.style.display = "block";
@@ -4004,13 +4057,27 @@ function klasInit(){
 }
 </script>
 
+<div id="bulViewer" style="display:none;position:fixed;inset:0;z-index:10000;background:#e6ecec;flex-direction:column;">
+  <div style="display:flex;gap:8px;align-items:center;padding:10px 14px;background:#0e4749;color:#fff;flex-wrap:wrap;">
+    <b id="bulVTitle" style="flex:1;min-width:160px">Arsip Buletin Epidemiologi</b>
+    <span id="bulVBtns" style="display:none;gap:8px;flex-wrap:wrap">
+      <button class="btn" onclick="document.getElementById('bulVFrame').contentWindow.print()">🖨 PDF / Cetak</button>
+      <button class="btn" onclick="bulWord('bulVFrame')">📄 Word (.doc)</button>
+    </span>
+    <button class="btn secondary" onclick="bulVList()">📚 Daftar buletin</button>
+  </div>
+  <div id="bulVList" style="flex:1;overflow:auto;padding:16px"></div>
+  <iframe id="bulVFrame" sandbox="allow-same-origin allow-modals" style="display:none;flex:1;border:0;width:100%;background:#e6ecec"></iframe>
+</div>
 <div id="bulModal" style="display:none;position:fixed;inset:0;z-index:9999;background:#0b1a1c;flex-direction:column;">
-  <div style="display:flex;gap:8px;align-items:center;padding:10px 14px;background:#0e4749;color:#fff;">
-    <b style="flex:1">Pratinjau Buletin</b>
-    <button class="btn" onclick="document.getElementById('bulFrame').contentWindow.print()">🖨 Cetak / Simpan PDF</button>
+  <div style="display:flex;gap:8px;align-items:center;padding:10px 14px;background:#0e4749;color:#fff;flex-wrap:wrap;">
+    <b id="bulJudulModal" style="flex:1;min-width:160px">Pratinjau Buletin</b>
+    <button class="btn" id="bulBtnSimpan" onclick="bulSimpan()">💾 Simpan ke Arsip</button>
+    <button class="btn" onclick="document.getElementById('bulFrame').contentWindow.print()">🖨 PDF / Cetak</button>
+    <button class="btn" onclick="bulWord()">📄 Word (.doc)</button>
     <button class="btn secondary" onclick="document.getElementById('bulModal').style.display='none'">Tutup</button>
   </div>
-  <iframe id="bulFrame" style="flex:1;border:0;background:#e6ecec;width:100%"></iframe>
+  <iframe id="bulFrame" sandbox="allow-same-origin allow-modals" style="flex:1;border:0;background:#e6ecec;width:100%"></iframe>
 </div>
 <script>
 /* ===== BULETIN EPIDEMIOLOGI MINGGUAN ===== */
@@ -4026,14 +4093,206 @@ function bulIsiPilihan(){
   if(prev&&ws.includes(prev))sm.value=prev;
   sf.innerHTML='<option value="">Otomatis (alert / terbanyak)</option>'+state.penyakit.map(p=>`<option value="${bulEsc(p.nama)}">${bulEsc(p.nama)}</option>`).join("");
   sf.value=pf||"";
+  try{bulHistInfoUpdate();bulArsipMuat(false);}catch(e){}
+  const sb=document.getElementById("bulBatas");
+  try{const sv=localStorage.getItem("bul_batas");if(sb&&sv&&!sb.dataset.init){sb.value=sv;}if(sb)sb.dataset.init="1";}catch(e){}
 }
-function bulSvg(labels,vals,color,rot,W,H){
-  const max=Math.max(...vals,1),n=vals.length||1,pl=30,pb=rot?85:22,pt=16,bw=(W-pl-8)/n;let h="";
+function bulSvg(labels,vals,color,rot,W,H,lines){
+  lines=lines||[];
+  const all=vals.concat(...lines.map(l=>l.vals)).filter(v=>v!=null);
+  const max=Math.max(...all,1),n=vals.length||1,pl=30,pb=rot?85:22,pt=lines.length?30:16,bw=(W-pl-8)/n;let h="";
   for(let g=0;g<=4;g++){const y=pt+(H-pt-pb)*(1-g/4);h+=`<line x1="${pl}" x2="${W-6}" y1="${y}" y2="${y}" stroke="#ddd"/><text x="${pl-4}" y="${y+3}" font-size="9" text-anchor="end" fill="#555">${Math.round(max*g/4)}</text>`;}
-  vals.forEach((v,i)=>{const bh=(H-pt-pb)*v/max,x=pl+i*bw+bw*.15,y=H-pb-bh,lx=x+bw*.35,ly=H-pb+10;
-    h+=`<rect x="${x}" y="${y}" width="${bw*.7}" height="${bh}" fill="${color}"/><text x="${lx}" y="${y-3}" font-size="9" text-anchor="middle" fill="${color}" font-weight="700">${v}</text>`;
-    h+=rot?`<text transform="translate(${lx},${ly}) rotate(-40)" font-size="9" text-anchor="end" fill="#333">${bulEsc(labels[i])}</text>`:`<text x="${lx}" y="${ly+4}" font-size="9" text-anchor="middle" fill="#333">${bulEsc(labels[i])}</text>`;});
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${h}</svg>`;
+  vals.forEach((v,i)=>{const lx=pl+i*bw+bw*.5,ly=H-pb+10;
+    if(v!=null){const cc=typeof color==="function"?color(v):color,bh=(H-pt-pb)*v/max,x=pl+i*bw+bw*.15,y=H-pb-bh;
+      h+=`<rect x="${x}" y="${y}" width="${bw*.7}" height="${bh}" fill="${cc}"/>`;
+      if(n<=30||v>0)h+=`<text x="${lx}" y="${y-3}" font-size="9" text-anchor="middle" fill="${cc}" font-weight="700">${v}</text>`;}
+    const lb=labels[i];if(lb)h+=rot?`<text transform="translate(${lx},${ly}) rotate(-40)" font-size="9" text-anchor="end" fill="#333">${bulEsc(lb)}</text>`:`<text x="${lx}" y="${ly+4}" font-size="9" text-anchor="middle" fill="#333">${bulEsc(lb)}</text>`;});
+  lines.forEach(l=>{const pts=l.vals.map((v,i)=>v==null?null:`${(pl+i*bw+bw*.5).toFixed(1)},${(H-pb-(H-pt-pb)*v/max).toFixed(1)}`).filter(Boolean).join(" ");
+    h+=`<polyline points="${pts}" fill="none" stroke="${l.color}" stroke-width="1.3"/>`;});
+  if(lines.length){let x=pl;[{color:typeof color==="function"?"#2b8cb8":color,t:"Tahun ini",bar:1}].concat(lines).forEach(l=>{h+=l.bar?`<rect x="${x}" y="5" width="10" height="8" fill="${l.color}"/>`:`<line x1="${x}" x2="${x+12}" y1="9" y2="9" stroke="${l.color}" stroke-width="2"/>`;h+=`<text x="${x+15}" y="13" font-size="9" fill="#333">${l.t}</text>`;x+=70;});}
+  return `<svg xmlns="http://www.w3.org/2000/svg" font-family="Arial,sans-serif" viewBox="0 0 ${W} ${H}" width="100%">${h}</svg>`;
+}
+/* ---------- DATA HISTORIS (garis minimal / maksimal) ---------- */
+function bulHistLoad(){try{return JSON.parse(localStorage.getItem("bul_hist_v1")||"{}");}catch(e){return{};}}
+function bulHistInfoUpdate(){
+  const el=document.getElementById("bulHistInfo");if(!el)return;
+  const h=bulHistLoad(),ys=new Set();Object.values(h).forEach(o=>Object.keys(o).forEach(y=>ys.add(y)));
+  el.textContent=ys.size?`Data impor tersedia untuk tahun ${[...ys].sort().join(", ")} (${Object.keys(h).length} penyakit).`:"Belum ada data impor. Tahun sebelumnya yang sudah ada di data laporan aplikasi dipakai otomatis.";
+}
+function bulHistImpor(inp){
+  const f=inp.files[0];if(!f)return;const r=new FileReader();
+  r.onload=()=>{
+    const ln=String(r.result).replace(/^\uFEFF/,"").split(/\r?\n/).filter(x=>x.trim());
+    const dl=l=>l.includes(";")?";":(l.includes("\t")?"\t":",");
+    const hd=ln.shift().split(dl(ln[0]||",")).map(x=>x.trim().toLowerCase().replace(/"/g,""));
+    const iT=hd.indexOf("tahun"),iM=hd.indexOf("minggu"),iP=hd.indexOf("penyakit"),iK=hd.indexOf("kasus");
+    if([iT,iM,iP,iK].some(i=>i<0)){toast("Judul kolom harus: tahun, minggu, penyakit, kasus.",true);return;}
+    const h=bulHistLoad();let n=0;
+    ln.forEach(l=>{const c=l.split(dl(l)).map(x=>x.trim().replace(/^"|"$/g,"")),y=parseInt(c[iT]),w=parseInt(c[iM]),nm=c[iP],k=parseInt(c[iK])||0;
+      if(!y||!w||w>52||w<1||!nm)return;h[nm]=h[nm]||{};h[nm][y]=h[nm][y]||Array(52).fill(0);h[nm][y][w-1]=k;n++;});
+    try{localStorage.setItem("bul_hist_v1",JSON.stringify(h));}catch(e){toast("Penyimpanan perangkat penuh.",true);return;}
+    inp.value="";bulHistInfoUpdate();toast("✓ "+n+" baris data historis diimpor.");
+  };r.readAsText(f);
+}
+function bulHistHapus(){if(!confirm("Hapus semua data historis hasil impor di perangkat ini?"))return;localStorage.removeItem("bul_hist_v1");bulHistInfoUpdate();toast("Data impor dihapus.");}
+function bulUnduh(nama,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=nama;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+function bulHistTemplate(){bulUnduh("template_data_historis.csv",new Blob(["\uFEFFtahun,minggu,penyakit,kasus\n2025,1,ILI (Influenza Like Illness),21\n2025,2,ILI (Influenza Like Illness),18\n2025,1,Diare Akut,12\n"],{type:"text/csv"}));}
+function bulMinMax(nm,Y){
+  const imp=bulHistLoad(),impYears=new Set();Object.values(imp).forEach(o=>Object.keys(o).forEach(y=>impYears.add(+y)));
+  const impNm=Object.keys(imp).find(k=>k.toLowerCase()===nm.toLowerCase()),yrs=[];
+  for(let y=Y-4;y<Y;y++){
+    let arr=null;
+    if(impYears.has(y))arr=(impNm&&imp[impNm][y])||Array(52).fill(0);
+    else{const ks=state.kasus.filter(k=>{const w=isoWeekKey(k.tanggal_lapor);return w!=="?"&&parseInt(w)===y;});
+      if(ks.length){arr=Array(52).fill(0);ks.filter(k=>k.nama_penyakit===nm).forEach(k=>{const w=parseInt(isoWeekKey(k.tanggal_lapor).split("-M")[1]);if(w>=1&&w<=52)arr[w-1]++;});}}
+    if(arr)yrs.push(arr);
+  }
+  if(!yrs.length)return null;
+  return{n:yrs.length,min:Array.from({length:52},(_,i)=>Math.min(...yrs.map(a=>a[i]||0))),max:Array.from({length:52},(_,i)=>Math.max(...yrs.map(a=>a[i]||0)))};
+}
+/* ---------- ARSIP BULETIN ---------- */
+let bulCurrent=null,bulRemote={};
+function bulUrl(){
+  const g=new URLSearchParams(location.search).get("gas");
+  if(g&&/^https:\/\/script\.google\.com\/macros\//.test(g))return g;
+  return (typeof getActiveSheetUrl==="function")?getActiveSheetUrl():"";
+}
+function bulLink(id){
+  const p=new URLSearchParams(),cfg=(typeof getSetupConfig==="function")?getSetupConfig():null;
+  const nama=(cfg&&cfg.namaPuskesmas)||new URLSearchParams(location.search).get("puskesmas")||"";
+  if(nama)p.set("puskesmas",nama);
+  const u=bulUrl();if(u&&u!==DEFAULT_SHEET_URL)p.set("gas",u);
+  p.set("buletin",id);
+  return location.origin+location.pathname+"?"+p.toString();
+}
+function bulSalinLink(id){
+  if(id!=="arsip"&&!bulRemote[id]){toast("Buletin ini baru tersimpan di perangkat ini. Simpan ulang setelah kode Apps Script diperbarui agar bisa dibuka orang lain.",true);return;}
+  const link=bulLink(id);
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(link).then(()=>toast("✓ Tautan disalin: siapa pun yang membukanya bisa melihat buletin."),()=>prompt("Salin tautan ini:",link));
+  else prompt("Salin tautan ini:",link);
+}
+/* ---------- HALAMAN PEMBACA ARSIP (untuk semua orang, tanpa akses Google Sheets) ---------- */
+async function bulVList(){
+  const L=document.getElementById("bulVList"),F=document.getElementById("bulVFrame");
+  F.style.display="none";L.style.display="block";document.getElementById("bulVBtns").style.display="none";
+  L.innerHTML='<p style="color:#5b6f73">Memuat daftar buletin…</p>';
+  try{
+    const r=await fetch(bulUrl()+"?action=buletinList",{redirect:"follow"}),j=await r.json();
+    if(!j||j.status!=="ok")throw 0;
+    const rows=(j.data||[]).map(x=>({id:String(x.id),tahun:+x.tahun,minggu:+x.minggu,judul:x.judul,waktu:x.waktu})).sort((a,b)=>b.tahun-a.tahun||b.minggu-a.minggu);
+    L.innerHTML=rows.length?'<div style="max-width:720px;margin:0 auto;display:grid;gap:8px">'+rows.map(x=>{const t=new Date(x.waktu);return `<button class="btn secondary" style="text-align:left;padding:12px 14px" onclick="bulVBuka('${bulEsc(x.id)}')"><b>${bulEsc(x.judul)}</b><br><small>Diperbarui ${isNaN(t)?"-":t.toLocaleString("id-ID")}</small></button>`;}).join("")+'</div>':'<p style="color:#5b6f73">Belum ada buletin yang diarsipkan.</p>';
+  }catch(e){L.innerHTML='<p style="color:#c0392b">Daftar arsip tidak dapat dimuat. Periksa koneksi internet, atau minta admin memperbarui kode Apps Script.</p>';}
+}
+async function bulVBuka(id){
+  const L=document.getElementById("bulVList"),F=document.getElementById("bulVFrame");
+  L.style.display="block";F.style.display="none";document.getElementById("bulVBtns").style.display="none";
+  L.innerHTML='<p style="color:#5b6f73">Memuat buletin…</p>';
+  try{
+    const r=await fetch(bulUrl()+"?action=buletinGet&id="+encodeURIComponent(id),{redirect:"follow"}),j=await r.json();
+    if(!j||j.status!=="ok"||!j.html)throw 0;
+    const m=id.match(/^(\d+)_W(\d+)/)||[];bulCurrent={id,tahun:+m[1],minggu:+m[2]};
+    F.srcdoc=j.html.replace(/ contenteditable(="[^"]*")?/g,"");
+    L.style.display="none";F.style.display="block";document.getElementById("bulVBtns").style.display="flex";
+  }catch(e){L.innerHTML='<p style="color:#c0392b">Buletin tidak ditemukan atau tidak dapat dimuat.</p>';}
+}
+function bulViewerInit(){
+  const b=new URLSearchParams(location.search).get("buletin");if(!b)return;
+  document.getElementById("bulViewer").style.display="flex";
+  const cfg=(typeof getSetupConfig==="function")?getSetupConfig():null,nm=(cfg&&cfg.namaPuskesmas)||new URLSearchParams(location.search).get("puskesmas")||"";
+  document.getElementById("bulVTitle").textContent="Arsip Buletin Epidemiologi"+(nm?" · "+nm:"");
+  if(b==="arsip")bulVList();else bulVBuka(b);
+}
+window.addEventListener("DOMContentLoaded",()=>{try{bulViewerInit();}catch(e){console.error(e);}});
+function bulArsipLokal(){try{return JSON.parse(localStorage.getItem("bul_arsip_v1")||"{}");}catch(e){return{};}}
+function bulSetMode(m){const b=document.getElementById("bulBtnSimpan");if(b)b.style.display=m==="baru"?"":"none";const t=document.getElementById("bulJudulModal");if(t)t.textContent=m==="baru"?"Pratinjau Buletin (bisa diedit)":"Arsip Buletin (hanya baca)";document.getElementById("bulModal").style.display="flex";}
+async function bulArsipMuat(paksa){
+  const u=bulUrl();
+  if(u&&(paksa||!bulArsipMuat._done)){
+    try{const r=await fetch(u+"?action=buletinList",{redirect:"follow"}),j=await r.json();
+      if(j&&j.status==="ok"){bulRemote={};(j.data||[]).forEach(x=>bulRemote[x.id]=x);bulArsipMuat._done=true;if(paksa)toast("✓ Arsip dimuat dari Google Sheets.");}
+      else if(paksa)toast("Arsip di Sheets belum tersedia. Perbarui kode Apps Script lalu deploy ulang.",true);
+    }catch(e){if(paksa)toast("Gagal memuat arsip dari Google Sheets.",true);}
+  }
+  bulArsipRender();
+}
+function bulArsipRender(){
+  const el=document.getElementById("bulArsipList");if(!el)return;
+  const lok=bulArsipLokal(),ids=new Set([...Object.keys(lok),...Object.keys(bulRemote)]);
+  const rows=[...ids].map(id=>{const a=lok[id]||{},b=bulRemote[id]||{};return{id,tahun:+(a.tahun||b.tahun),minggu:+(a.minggu||b.minggu),judul:a.judul||b.judul||id,waktu:a.waktu||b.waktu,cloud:!!bulRemote[id]};}).sort((x,y)=>y.tahun-x.tahun||y.minggu-x.minggu);
+  if(!rows.length){el.innerHTML='<p style="color:#5b6f73;font-size:13px">Belum ada buletin yang diarsipkan. Buat buletin lalu klik "Simpan ke Arsip".</p>';return;}
+  el.innerHTML='<div style="display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">'+rows.map(r=>{const t=new Date(r.waktu);return `<button class="btn secondary" style="text-align:left;padding:10px 14px" onclick="bulArsipBuka('${bulEsc(r.id)}')">📄 <b>${bulEsc(r.judul)}</b><br><small>Diperbarui ${isNaN(t)?"-":t.toLocaleString("id-ID")} · ${r.cloud?"☁ Sheets":"💾 perangkat ini"}</small></button>`;}).join("")+'</div>';
+}
+function bulArsipBuka(id){
+  // Buletin yang sudah ada di Google Sheets: buka halaman pembaca di jendela baru (bisa PDF / Word)
+  if(bulRemote[id]){const w=window.open(bulLink(id),"_blank");if(!w)toast("Jendela baru diblokir browser. Izinkan pop-up untuk situs ini.",true);return;}
+  // Buletin yang baru tersimpan di perangkat ini
+  const lok=bulArsipLokal();
+  if(!lok[id]){toast("Buletin tidak ditemukan.",true);return;}
+  const bar='<div class="noprint" style="position:fixed;top:8px;right:8px;z-index:9"><button onclick="print()" style="padding:8px 12px;font-size:14px">🖨 PDF / Cetak</button></div><style>@media print{.noprint{display:none}}</style>';
+  const html=lok[id].html.replace(/<script[\s\S]*?<\/script>/gi,"").replace(/ contenteditable(="[^"]*")?/g,"").replace("</body>",bar+"</body>");
+  const w=window.open(URL.createObjectURL(new Blob([html],{type:"text/html"})),"_blank");
+  if(!w)toast("Jendela baru diblokir browser. Izinkan pop-up untuk situs ini.",true);
+}
+async function bulSimpan(){
+  if(!bulCurrent)return;
+  const d=document.getElementById("bulFrame").contentDocument,html="<!DOCTYPE html>\n"+d.documentElement.outerHTML;
+  const rec={id:bulCurrent.id,tahun:bulCurrent.tahun,minggu:bulCurrent.minggu,judul:bulCurrent.judul,waktu:new Date().toISOString(),html};
+  const lok=bulArsipLokal();lok[rec.id]=rec;
+  try{localStorage.setItem("bul_arsip_v1",JSON.stringify(lok));}catch(e){toast("Penyimpanan perangkat penuh, hapus arsip lama.",true);}
+  const u=bulUrl();
+  if(!u){toast("Tersimpan di perangkat ini saja (URL Google Sheets belum diisi).",true);bulArsipRender();return;}
+  try{await fetch(u,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"buletinSimpan",record:rec})});}
+  catch(e){toast("Tersimpan di perangkat ini. Gagal mengirim ke Google Sheets.",true);bulArsipRender();return;}
+  toast("Mengirim ke arsip Google Sheets…");
+  setTimeout(async()=>{
+    bulArsipMuat._done=false;await bulArsipMuat(false);
+    const x=bulRemote[rec.id];
+    if(x&&new Date(x.waktu)>=new Date(rec.waktu)-5000)toast("✓ Buletin tersimpan di arsip Google Sheets.");
+    else toast("Tersimpan di perangkat ini, tetapi belum terkonfirmasi di Sheets. Pastikan kode Apps Script sudah diperbarui dan di-deploy ulang.",true);
+  },3000);
+}
+/* ---------- DOWNLOAD WORD (.doc, dapat diedit) ---------- */
+function bulWordHtml(d){
+  const svgs=[],cl=e=>e.classList,tx=e=>{const c=e.cloneNode(true);c.querySelectorAll("br").forEach(b=>b.replaceWith(" "));return c.textContent.replace(/\s+/g," ").trim();},clean=h=>h.replace(/ contenteditable(="[^"]*")?/g,"").replace(/ style="[^"]*"/g,"");
+  const img=(svg,w)=>{const vb=svg.viewBox.baseVal;svgs.push(svg);const i=svgs.length;return `<img src="file:///C:/bul/g${i}.png" width="${w}" height="${Math.round(w*vb.height/vb.width)}" alt="grafik ${i}">`;};
+  const card=(c,w)=>{const sv=c.querySelector("svg"),h4=c.querySelector("h4");return (h4?`<p align="center"><b>${bulEsc(tx(h4))}</b></p>`:"")+(sv?`<p align="center">${img(sv,w)}</p>`:clean(c.innerHTML));};
+  let out="";
+  [...d.querySelectorAll(".page")].forEach((pg,pi)=>{
+    if(pi)out+='<br clear="all" style="page-break-before:always">';
+    [...pg.children].forEach(e=>{
+      if(cl(e).contains("foot"))return;
+      if(cl(e).contains("top"))out+=`<p align="center"><b style="font-size:15pt;color:#0e4749">${bulEsc(tx(e))}</b></p>`;
+      else if(cl(e).contains("judul"))out+=`<p align="center"><b style="font-size:13pt;color:#14868c">${clean(e.innerHTML)}</b></p>`;
+      else if(cl(e).contains("sec"))out+=`<h1 style="font-size:16pt;color:#14868c;background:#d3eef0;padding:3pt 8pt">${bulEsc(tx(e))}</h1>`;
+      else if(cl(e).contains("sub"))out+=`<h3 style="font-size:12pt;color:#0e4749;background:#c3d9ee;padding:2pt 6pt">${bulEsc(tx(e))}</h3>`;
+      else if(e.tagName==="OL"||e.tagName==="UL")out+=`<${e.tagName.toLowerCase()}>${clean(e.innerHTML)}</${e.tagName.toLowerCase()}>`;
+      else if(e.tagName==="P")out+=`<p align="justify">${clean(e.innerHTML)}</p>`;
+      else if(cl(e).contains("row"))out+='<table width="100%" cellspacing="0" cellpadding="6" border="1" style="border-collapse:collapse;border-color:#9fdfdc"><tr>'+[...e.querySelectorAll(".kpi")].map(k=>`<td align="center" valign="top"><b style="font-size:20pt;color:#14868c">${bulEsc(tx(k.querySelector("b")))}</b><br><span style="font-size:9pt;color:#5b6f73">${bulEsc(tx(k.querySelector("small")))}</span></td>`).join("")+'</tr></table>';
+      else if(cl(e).contains("g2")){const cs=[...e.querySelectorAll(".card")];out+='<table width="100%" cellspacing="0" cellpadding="3" border="0">';for(let i=0;i<cs.length;i+=2)out+=`<tr><td width="50%" valign="top">${card(cs[i],290)}</td><td width="50%" valign="top">${cs[i+1]?card(cs[i+1],290):""}</td></tr>`;out+="</table>";}
+      else if(cl(e).contains("card"))out+=card(e,600);
+    });
+  });
+  return{body:out,svgs};
+}
+async function bulSvgPng(svg){
+  const vb=svg.viewBox.baseVal,w=vb.width,h=vb.height,c=svg.cloneNode(true);
+  c.setAttribute("xmlns","http://www.w3.org/2000/svg");c.setAttribute("width",w);c.setAttribute("height",h);
+  const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(c));});
+  const cv=document.createElement("canvas");cv.width=w*2;cv.height=h*2;const x=cv.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,cv.width,cv.height);x.scale(2,2);x.drawImage(im,0,0,w,h);
+  return cv.toDataURL("image/png").split(",")[1];
+}
+async function bulWord(fid){
+  try{
+    toast("Menyiapkan file Word…");
+    const d=document.getElementById(fid||"bulFrame").contentDocument,r=bulWordHtml(d),b64=t=>btoa(unescape(encodeURIComponent(t))).replace(/.{1,76}/g,"$&\r\n");
+    const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]--><style>@page{size:21cm 29.7cm;margin:1.5cm}body{font-family:Calibri,Arial,sans-serif;font-size:11pt}p,li{font-size:11pt}h1,h3{margin:8pt 0 4pt}</style></head><body>${r.body}</body></html>`;
+    const B="----=_NextPart_bul_"+Date.now();
+    let mht=`MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="${B}"; type="text/html"\r\n\r\n--${B}\r\nContent-Type: text/html; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\nContent-Location: file:///C:/bul/buletin.htm\r\n\r\n${b64(html)}\r\n`;
+    for(let i=0;i<r.svgs.length;i++){const p=await bulSvgPng(r.svgs[i]);mht+=`--${B}\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-Location: file:///C:/bul/g${i+1}.png\r\n\r\n${p.replace(/.{1,76}/g,"$&\r\n")}\r\n`;}
+    mht+=`--${B}--\r\n`;
+    const c=bulCurrent||{};bulUnduh(`Buletin_Epidemiologi_Minggu${c.minggu||""}_${c.tahun||""}.doc`,new Blob([mht],{type:"application/msword"}));
+    toast("✓ File Word diunduh. Buka dengan Microsoft Word.");
+  }catch(e){console.error(e);toast("Gagal membuat file Word.",true);}
 }
 function bulAlerts(kasus,mg){
   const per={},semua=new Set();
@@ -4075,6 +4334,24 @@ function bulBuat(){
   const umur=[["< 1 th",0],["1-4 th",0],["5-9 th",0],["10-14 th",0],["≥ 15 th",0]];
   kF.forEach(k=>{let n=parseFloat(k.umur);if(isNaN(n))return;if(k.umur_satuan==="Bulan")n/=12;else if(k.umur_satuan==="Hari")n/=365;umur[n<1?0:n<5?1:n<10?2:n<15?3:4][1]++;});
   const desaC=cnt(kF,k=>k.desa||"Tidak diketahui"),desaS=Object.entries(desaC).sort((a,b)=>b[1]-a[1]).slice(0,12);
+  const bt=(document.getElementById("bulBatas")||{}).value||"1|12|0";
+  try{localStorage.setItem("bul_batas",bt);}catch(e){}
+  const [dOff,dH,dM]=bt.split("|").map(Number),wkL=skdrGetEpiWeeks(Y);
+  const unit=SKDR_FASYANKES.map(f=>{let ada=0,tepat=0;
+    for(let w=1;w<=W&&wkL[w-1];w++){const r=skdrDb[Y+"_W"+String(w).padStart(2,"0")+"_"+f.nama];if(!r)continue;ada++;
+      const e=wkL[w-1].end,dl=new Date(e.getFullYear(),e.getMonth(),e.getDate()+dOff,dH,dM),t=new Date(r.waktu);
+      if(!isNaN(t)&&t<=dl)tepat++;}
+    return{nama:f.nama,kel:Math.round(ada/W*100),tep:Math.round(tepat/W*100)};});
+  const adaSkdr=unit.some(u=>u.kel>0),avg=a=>unit.length?(unit.reduce((x,u)=>x+u[a],0)/unit.length).toFixed(1).replace(".",","):"0";
+  const avgTep=avg("tep"),avgKel=avg("kel"),okTep=unit.filter(u=>u.tep>=80).length,okKel=unit.filter(u=>u.kel>=90).length;
+  const warna=tg=>(v)=>v>=tg?"#2b8cb8":v>=50?"#f2c200":"#d93a1e";
+  const unitLab=unit.map(u=>u.nama.length>20?u.nama.slice(0,19)+".":u.nama);
+  const bawahTep=unit.filter(u=>u.tep<80).map(u=>bulEsc(u.nama)),bawahKel=unit.filter(u=>u.kel<90).map(u=>bulEsc(u.nama));
+  const mmF=fokus?bulMinMax(fokus,Y):null;
+  const trenChart=(nm,w,h)=>{const mm=bulMinMax(nm,Y);
+    if(!mm)return bulSvg(labT,series(nm),"#3b7dd8",false,w,h);
+    const bars=series(nm).concat(Array(Math.max(0,52-W)).fill(null)).slice(0,52);
+    return bulSvg(Array.from({length:52},(_,i)=>i%3===0?"M-"+(i+1):""),bars,"#3b7dd8",false,w,h,[{vals:mm.min,color:"#1aa05a",t:"Minimal"},{vals:mm.max,color:"#d93a1e",t:"Maksimal"}]);};
   const senin=bulIsoMonday(Y,W),minggu=new Date(senin);minggu.setDate(senin.getDate()+6);
   const benc=state.bencana.filter(b=>isoWeekKey(b.tanggal_kejadian)===mg);
   const ag=(typeof skdrGetAggr==="function")?skdrGetAggr(Y,W):{keys:[]};
@@ -4112,24 +4389,32 @@ ol.rg{margin:0 30px;padding:0;list-style:none;border-top:1px solid #0e4749;count
 <li>Kasus yang ditemukan pada minggu ini antara lain ${daftar(namaKini.map(bulEsc))||"-"}.</li>
 <li>${bencText}</li></ol>
 <div class="sec">CAPAIAN INDIKATOR SKDR</div>
-<div class="row"><div class="kpi"><b>${totalKum}</b><small>total kasus minggu 1 - ${W}</small></div><div class="kpi"><b>${totalKini}</b><small>kasus minggu ke-${W}</small></div><div class="kpi"><b>${pctLapor}</b><small>unit melapor minggu ini</small></div></div>
-<p class="pad" contenteditable style="margin-top:12px">Ketepatan dan kelengkapan pelaporan per unit pelapor: <b>[isi manual]</b>. Respon alert kurang dari 24 jam: <b>[isi manual]</b>.</p>
+<div class="row"><div class="kpi"><b>${adaSkdr?avgTep+"%":"[isi manual]"}</b><small>rata-rata ketepatan (target minimal 80%)</small></div><div class="kpi"><b>${adaSkdr?avgKel+"%":"[isi manual]"}</b><small>rata-rata kelengkapan (target minimal 90%)</small></div><div class="kpi"><b>${adaSkdr?okTep+" / "+unit.length:"-"}</b><small>unit mencapai target ketepatan</small></div></div>
+<p class="pad" contenteditable style="margin-top:12px">Jumlah kasus minggu 1 - ${W}: <b>${totalKum}</b>; minggu ke-${W}: <b>${totalKini}</b>. Rincian per unit pelapor ada di halaman 2.</p>
 <div class="foot">1</div></section>
+<section class="page">${head}<div class="sec">CAPAIAN INDIKATOR SKDR</div>
+${adaSkdr?`<div class="sub">Ketepatan minggu 1 - ${W}</div><div class="card">${bulSvg(unitLab,unit.map(u=>u.tep),warna(80),true,700,250)}</div>
+<p class="pad" contenteditable>Rata-rata ketepatan laporan unit pelapor pada minggu ke-1 sampai ${W} adalah <b>${avgTep}%</b> (target minimal 80%). Sebanyak <b>${okTep} dari ${unit.length}</b> unit pelapor mencapai target.${bawahTep.length?" Unit di bawah target: "+daftar(bawahTep.slice(0,10))+(bawahTep.length>10?" dan "+(bawahTep.length-10)+" unit lainnya":"")+".":""}</p>
+<div class="sub">Kelengkapan minggu 1 - ${W}</div><div class="card">${bulSvg(unitLab,unit.map(u=>u.kel),warna(90),true,700,250)}</div>
+<p class="pad" contenteditable>Rata-rata kelengkapan laporan adalah <b>${avgKel}%</b> (target minimal 90%). Sebanyak <b>${okKel} dari ${unit.length}</b> unit pelapor mencapai target.${bawahKel.length?" Unit di bawah target: "+daftar(bawahKel.slice(0,10))+(bawahKel.length>10?" dan "+(bawahKel.length-10)+" unit lainnya":"")+".":""}</p>`:`<p class="pad" contenteditable>Data SKDR Mingguan belum tersedia. Tarik data di menu SKDR Mingguan, Rekapitulasi, lalu buat ulang buletin.</p>`}
+<p class="pad" contenteditable>Respon alert kurang dari 24 jam: <b>[isi manual]</b>. <small>(Ketepatan dihitung dari waktu laporan tercatat terhadap batas lapor yang dipilih.)</small></p>
+<div class="foot">2</div></section>
 <section class="page">${head}<div class="sec">LAPORAN SURVEILANS BERBASIS INDIKATOR</div>
 <div class="sub">Grafik Penyakit SKDR Minggu 1 - ${W}</div><div class="card">${bulSvg(kumSorted.map(x=>x[0]),kumSorted.map(x=>x[1]),"#2b8cb8",true,700,250)}</div>
 <div class="sub">Tren Penyakit SKDR M1 - M${W} Tahun ${Y}</div>
-<div class="g2">${trenNama.map(([nm])=>`<div class="card"><h4>${bulEsc(nm)}</h4>${bulSvg(labT,series(nm),"#3b7dd8",false,330,140)}</div>`).join("")}</div>
-<p class="pad" contenteditable style="margin-top:10px">Total kasus SKDR minggu ke-1 sampai ${W} adalah <b>${totalKum} kasus</b>. Penyakit terbanyak adalah ${topKum}.</p><div class="foot">2</div></section>
+<div class="g2">${trenNama.map(([nm])=>`<div class="card"><h4>${bulEsc(nm)}</h4>${trenChart(nm,330,140)}</div>`).join("")}</div>
+<p class="pad" contenteditable style="margin-top:10px">Total kasus SKDR minggu ke-1 sampai ${W} adalah <b>${totalKum} kasus</b>. Penyakit terbanyak adalah ${topKum}.</p><div class="foot">3</div></section>
 <section class="page">${head}<div class="sec">FOKUS PENYAKIT MINGGU INI</div><div class="sub">${bulEsc(fokus||"-")}</div>
-<p class="pad" contenteditable>Penyakit yang menjadi fokus pada minggu ke-${W} Tahun ${Y} adalah <b>${bulEsc(fokus||"-")}</b>. Jumlah kasus pada minggu ini <b>${mingguIni[fokus]||0}</b> dan kumulatif sampai minggu ke-${W} sebanyak <b>${kF.length}</b> kasus.</p>
-<div class="sub">Variabel berdasarkan waktu</div><div class="card">${bulSvg(labT,series(fokus),"#3b7dd8",false,700,150)}</div>
+<p class="pad" contenteditable>Penyakit yang menjadi fokus pada minggu ke-${W} Tahun ${Y} adalah <b>${bulEsc(fokus||"-")}</b>. Jumlah kasus pada minggu ini <b>${mingguIni[fokus]||0}</b> dan kumulatif sampai minggu ke-${W} sebanyak <b>${kF.length}</b> kasus.${mmF&&(mingguIni[fokus]||0)>mmF.max[W-1]?` Jumlah kasus minggu ini <b>melampaui batas maksimal</b> ${mmF.n} tahun terakhir pada minggu yang sama (${mmF.max[W-1]} kasus).`:""}</p>
+<div class="sub">Variabel berdasarkan waktu</div><div class="card">${trenChart(fokus,700,150)}</div>
 <div class="sub">Variabel berdasarkan orang (kelompok umur)</div><div class="card">${bulSvg(umur.map(u=>u[0]),umur.map(u=>u[1]),"#0e4f77",false,700,140)}</div>
 <div class="sub">Variabel berdasarkan tempat (desa)</div><div class="card">${desaS.length?bulSvg(desaS.map(d=>d[0]),desaS.map(d=>d[1]),"#1b6b2e",true,700,190):"<p>Belum ada data desa.</p>"}</div>
 <div class="sec">KESIMPULAN</div><ul class="pad" contenteditable style="margin:0">${kesimpulan}</ul>
 <div class="sec">REKOMENDASI</div><ul class="pad" contenteditable style="margin:0"><li>Merespon setiap alert yang muncul kurang dari 24 jam di aplikasi SKDR.</li><li>Meningkatkan kewaspadaan pada penyakit yang mengalami peningkatan${fokus?", terutama "+bulEsc(fokus):""}.</li><li>Monitoring dan evaluasi unit pelapor yang belum mencapai target indikator SKDR.</li></ul>
-<p class="pad" contenteditable style="margin-top:14px">DISUSUN OLEH<br><b>[nama penyusun]</b><br>Epidemiolog Kesehatan</p><div class="foot">3</div></section></body></html>`;
+<p class="pad" contenteditable style="margin-top:14px">DISUSUN OLEH<br><b>[nama penyusun]</b><br>Epidemiolog Kesehatan</p><div class="foot">4</div></section></body></html>`;
   document.getElementById("bulFrame").srcdoc=html;
-  document.getElementById("bulModal").style.display="flex";
+  bulCurrent={id:Y+"_W"+String(W).padStart(2,"0"),tahun:Y,minggu:W,judul:`Minggu ${W} Tahun ${Y} (${bulTgl(senin)} - ${bulTgl(minggu)})`};
+  bulSetMode("baru");
 }
 </script>
 </body>
