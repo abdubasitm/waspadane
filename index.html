@@ -3008,19 +3008,12 @@ function setupInit() {
   const puskesmasFromUrl = urlParams.get("puskesmas");
 
   if (puskesmasFromUrl) {
-    // Mode pelapor: nama puskesmas SELALU dari URL (prioritas utama)
-    // Ambil config tersimpan hanya untuk gasUrl & desa list, tapi override namaPuskesmas dari URL
-    const cfg = getSetupConfig();
+    // Mode pelapor: HANYA pakai nama & gasUrl dari URL parameter
+    // JANGAN pakai config dari localStorage (itu milik admin puskesmas lain)
     const namaFromUrl = decodeURIComponent(puskesmasFromUrl);
-    if (cfg) {
-      // Pakai config tersimpan tapi ganti nama dengan yang dari URL
-      const cfgMerged = Object.assign({}, cfg, { namaPuskesmas: namaFromUrl });
-      applySetupConfig(cfgMerged);
-    } else {
-      // Tidak ada config tersimpan → buat config minimal dari URL
-      const cfgTemp = { namaPuskesmas: namaFromUrl };
-      applySetupConfig(cfgTemp);
-    }
+    const gasFromUrl  = new URLSearchParams(window.location.search).get("gas") || "";
+    const cfgPelapor  = { namaPuskesmas: namaFromUrl, gasUrl: gasFromUrl };
+    applySetupConfig(cfgPelapor);
     return; // Jangan tampilkan wizard
   }
 
@@ -3037,6 +3030,12 @@ function applySetupConfig(cfg) {
   if (!cfg || !cfg.namaPuskesmas) return;
   // Set localStorage key per puskesmas SEBELUM load data
   lsSetPuskesmas(cfg.namaPuskesmas);
+  // Jika ada gasUrl di cfg, simpan ke settings puskesmas ini
+  if (cfg.gasUrl) {
+    const s = loadSettings();
+    s.sheetUrl = cfg.gasUrl;
+    saveSettings(s);
+  }
   // Reload state dari localStorage yang sudah benar (per puskesmas)
   state.kasus   = loadArr(LS_KEYS.kasus);
   state.bencana = loadArr(LS_KEYS.bencana);
@@ -3155,10 +3154,12 @@ function cfgLoadForm() {
     const activeUrl = s.sheetUrl || cfg.gasUrl || "";
     cfgGas.value = (activeUrl === DEFAULT_SHEET_URL) ? "" : activeUrl;
   }
-  // Tampilkan link untuk pelapor
+  // Tampilkan link untuk pelapor (sertakan gasUrl agar pelapor bisa sync ke GAS yang benar)
   if (cfg.namaPuskesmas) {
     const baseUrl = window.location.href.split("?")[0];
-    const linkPelapor = baseUrl + "?puskesmas=" + encodeURIComponent(cfg.namaPuskesmas);
+    const activeGasUrl = (cfg.gasUrl || "").trim();
+    let linkPelapor = baseUrl + "?puskesmas=" + encodeURIComponent(cfg.namaPuskesmas);
+    if (activeGasUrl) linkPelapor += "&gas=" + encodeURIComponent(activeGasUrl);
     const linkDiv = document.getElementById("cfgLinkPelapor");
     const linkUrl = document.getElementById("cfgLinkPelaporUrl");
     if (linkDiv) linkDiv.style.display = "block";
