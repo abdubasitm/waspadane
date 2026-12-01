@@ -2024,7 +2024,20 @@ function skdrInit() {
 // Contoh: "https://script.google.com/macros/s/AKfycbXXXXXXXXXXXX/exec"
 const DEFAULT_SHEET_URL = "https://script.google.com/macros/s/AKfycbxWf7EWMXpiejkxzr9XXzi8NTmGyp0DePzPWrdtovLa7fOV6Z1R8YQPvUucWd_dFUrC/exec"; // URL Google Apps Script WASPADANE
 
-const LS_KEYS = { kasus: "skdr_kasus_v1", bencana: "skdr_bencana_v1", settings: "skdr_settings_v1", penyakit: "skdr_penyakit_v1" };
+// LS_KEYS dibuat dinamis per puskesmas agar data tidak tercampur antar puskesmas
+// Key default dipakai sementara sebelum nama puskesmas diketahui
+let _lsPkm = "default";
+function _lsKey(base) { return base + "__" + _lsPkm.replace(/[^a-zA-Z0-9]/g, "_"); }
+const LS_KEYS = {
+  get kasus()    { return _lsKey("skdr_kasus_v1"); },
+  get bencana()  { return _lsKey("skdr_bencana_v1"); },
+  get settings() { return _lsKey("skdr_settings_v1"); },
+  get penyakit() { return _lsKey("skdr_penyakit_v1"); }
+};
+function lsSetPuskesmas(nama) {
+  if (!nama) return;
+  _lsPkm = nama;
+}
 
 function loadArr(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } }
 function saveArr(key, arr) { localStorage.setItem(key, JSON.stringify(arr)); }
@@ -2995,13 +3008,17 @@ function setupInit() {
   const puskesmasFromUrl = urlParams.get("puskesmas");
 
   if (puskesmasFromUrl) {
-    // Mode pelapor: gunakan config tersimpan jika ada, atau buat config minimal dari URL
+    // Mode pelapor: nama puskesmas SELALU dari URL (prioritas utama)
+    // Ambil config tersimpan hanya untuk gasUrl & desa list, tapi override namaPuskesmas dari URL
     const cfg = getSetupConfig();
+    const namaFromUrl = decodeURIComponent(puskesmasFromUrl);
     if (cfg) {
-      applySetupConfig(cfg);
+      // Pakai config tersimpan tapi ganti nama dengan yang dari URL
+      const cfgMerged = Object.assign({}, cfg, { namaPuskesmas: namaFromUrl });
+      applySetupConfig(cfgMerged);
     } else {
-      // Buat config sementara dari URL (tidak disimpan ke localStorage)
-      const cfgTemp = { namaPuskesmas: decodeURIComponent(puskesmasFromUrl) };
+      // Tidak ada config tersimpan → buat config minimal dari URL
+      const cfgTemp = { namaPuskesmas: namaFromUrl };
       applySetupConfig(cfgTemp);
     }
     return; // Jangan tampilkan wizard
@@ -3018,6 +3035,13 @@ function setupInit() {
 
 function applySetupConfig(cfg) {
   if (!cfg || !cfg.namaPuskesmas) return;
+  // Set localStorage key per puskesmas SEBELUM load data
+  lsSetPuskesmas(cfg.namaPuskesmas);
+  // Reload state dari localStorage yang sudah benar (per puskesmas)
+  state.kasus   = loadArr(LS_KEYS.kasus);
+  state.bencana = loadArr(LS_KEYS.bencana);
+  state.settings = loadSettings();
+  state.penyakit = getPenyakitList();
   // Header subtitle (di bawah WASPADANE)
   const headerSub = document.getElementById("headerNamaPuskesmas");
   if (headerSub) headerSub.textContent = cfg.namaPuskesmas;
