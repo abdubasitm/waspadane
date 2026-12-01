@@ -3060,18 +3060,16 @@ function applySetupConfig(cfg) {
   if (_gasUrlOverride) _fetchConfigDariGas(_gasUrlOverride);
 }
 
-// Kirim daftar desa & unit ke GAS (dipanggil saat admin simpan pengaturan)
+// Kirim daftar desa & unit ke GAS via GET (lebih reliable dari POST di GAS)
 async function _pushConfigKeGas(gasUrl, desa, unit) {
   if (!gasUrl) return;
   try {
     const sep = gasUrl.includes("?") ? "&" : "?";
-    await fetch(gasUrl + sep + "action=saveConfig", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ desa: desa || [], unit: unit || [] }),
-      redirect: "follow"
+    const payload = encodeURIComponent(JSON.stringify({ desa: desa || [], unit: unit || [] }));
+    await fetch(gasUrl + sep + "action=saveConfig&payload=" + payload, {
+      method: "GET", redirect: "follow"
     });
-  } catch(e) { /* tidak masalah jika gagal, data tetap tersimpan lokal */ }
+  } catch(e) { /* tidak masalah jika gagal */ }
 }
 
 // Ambil desa & unit dari GAS puskesmas pelapor (agar tidak pakai desa milik admin lain)
